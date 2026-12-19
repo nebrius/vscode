@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const ROOT_DIR = import.meta.dirname;
-const RUNS_PER_CONFIG = 5;
+// Each configuration's time is the median of its runs, which sets aside slow
+// runs while they are fewer than half. Oxlint runs take seconds, so they run
+// 11 times. ESLint runs take far longer (over two hours for
+// eslint-plugin-import on Kibana), so they run 5 times.
+const OXLINT_RUNS = Number(process.env.OXLINT_RUNS) || 11;
+const ESLINT_RUNS = Number(process.env.ESLINT_RUNS) || 5;
 // The machine has 128 GB, and this leaves 32 GB for everything else.
 const HEAP_MB = Number(process.env.HEAP_MB) || 96_000;
 const SKIP_ESLINT = process.env.SKIP_ESLINT === '1';
@@ -133,11 +138,11 @@ async function runOxlint({
   code: string;
 }): Promise<ConfigResult> {
   const runs: RunResult[] = [];
-  for (let i = 0; i < RUNS_PER_CONFIG; i++) {
+  for (let i = 0; i < OXLINT_RUNS; i++) {
     const run = await runOxlintOnce({ config, code });
     runs.push(run);
     console.log(
-      `  (${new Date().toLocaleTimeString()}) ${label} run ${i + 1}/${RUNS_PER_CONFIG}: ${formatDuration(run.duration).trim()} (${run.count} errors)`
+      `  (${new Date().toLocaleTimeString()}) ${label} run ${i + 1}/${OXLINT_RUNS}: ${formatDuration(run.duration).trim()} (${run.count} errors)`
     );
   }
   return summarizeRuns(label, runs);
@@ -214,11 +219,11 @@ async function runESLint({
   ruleId: string;
 }): Promise<ConfigResult> {
   const runs: RunResult[] = [];
-  for (let i = 0; i < RUNS_PER_CONFIG; i++) {
+  for (let i = 0; i < ESLINT_RUNS; i++) {
     const run = await runESLintOnce({ config, ruleId });
     runs.push(run);
     console.log(
-      `  (${new Date().toLocaleTimeString()}) ${label} run ${i + 1}/${RUNS_PER_CONFIG}: ${formatDuration(run.duration).trim()} (${run.count} errors)`
+      `  (${new Date().toLocaleTimeString()}) ${label} run ${i + 1}/${ESLINT_RUNS}: ${formatDuration(run.duration).trim()} (${run.count} errors)`
     );
   }
   return summarizeRuns(label, runs);
