@@ -233,7 +233,7 @@
         "mocha-multi-reporters": "^1.5.1",
         "npm-run-all2": "^8.0.4",
         "os-browserify": "^0.3.0",
-        "oxlint": "1.63.0",
+        "oxlint": "1.98.0",
         "p-all": "^1.0.0",
         "path-browserify": "^1.0.1",
         "pump": "^1.0.1",

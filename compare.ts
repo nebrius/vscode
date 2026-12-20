@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const ROOT_DIR = import.meta.dirname;
-// Each configuration's time is the median of its runs, which sets aside slow
-// runs while they are fewer than half. Oxlint runs take seconds, so they run
-// 11 times. ESLint runs take far longer (over two hours for
-// eslint-plugin-import on Kibana), so they run 5 times.
+// Each configuration's time is its fastest run, and more runs give it more
+// chances to run undisturbed. Oxlint runs take seconds, so they run 11 times.
+// ESLint runs take far longer (nearly two hours for eslint-plugin-import on
+// Kibana), so they run 5 times.
 const OXLINT_RUNS = Number(process.env.OXLINT_RUNS) || 11;
 const ESLINT_RUNS = Number(process.env.ESLINT_RUNS) || 5;
 // The machine has 128 GB, and this leaves 32 GB for everything else.
@@ -34,14 +34,14 @@ type RunResult = {
 };
 
 type ConfigResult = RunResult & {
-  // The largest distance from the median of any run after the first.
-  deviation: number;
+  // The median run, printed beside the fastest to show how typical runs compare.
+  median: number;
 };
 
-// Returns the median of one configuration's runs, and prints how far the runs
-// spread around it. The first run fills the file cache, and for ESLint Node's
-// compile cache, so it is often slower than the rest, and the spread leaves it
-// out.
+// Returns the fastest of one configuration's runs, and prints how the others
+// compare. Noise in a benchmark almost only slows a run down, so the fastest
+// run is the one least affected by it, the reasoning in the documentation of
+// Python's timeit: https://docs.python.org/3/library/timeit.html
 function summarizeRuns(label: string, runs: RunResult[]): ConfigResult {
   const counts = runs.map((run) => run.count);
   const minCount = Math.min(...counts);
@@ -51,21 +51,19 @@ function summarizeRuns(label: string, runs: RunResult[]): ConfigResult {
       `  ${label}: non-deterministic error count across runs (range ${minCount}-${maxCount})`
     );
   }
-  const duration = median(runs.map((run) => run.duration));
-  const deviation = Math.max(0, ...runs.slice(1).map((run) => Math.abs(run.duration - duration)));
-  if (runs.length > 1) {
-    console.log(
-      `  ${label} spread (runs 2-${runs.length}): ±${((deviation / duration) * 100).toFixed(1)}% of the median, ±${formatDuration(deviation).trim()}`
-    );
-  }
-  return { duration, count: minCount, deviation };
+  const durations = runs.map((run) => run.duration);
+  const fastest = Math.min(...durations);
+  const typical = median(durations);
+  console.log(
+    `  ${label}: fastest ${formatDuration(fastest).trim()}, median ${formatDuration(typical).trim()} (+${(((typical - fastest) / fastest) * 100).toFixed(1)}%), slowest ${formatDuration(Math.max(...durations)).trim()}`
+  );
+  return { duration: fastest, count: minCount, median: typical };
 }
 
-// One row of the summary table. The time is the configuration's median minus
-// its baseline's, so noise in either one moves it, and ± is the worst case:
-// the two spreads added together.
+// One row of the summary table: the fastest run minus the baseline's fastest,
+// which is the reported time, and the same for the medians.
 function formatRow(name: string, result: ConfigResult, baseline: ConfigResult) {
-  return `${name.padEnd(21)}| ${formatCount(result.count)} | ${formatDuration(result.duration - baseline.duration)} | ${formatDuration(result.deviation + baseline.deviation)} |`;
+  return `${name.padEnd(21)}| ${formatCount(result.count)} | ${formatDuration(result.duration - baseline.duration)} | ${formatDuration(result.median - baseline.median)} |`;
 }
 
 function runOxlintOnce({ config, code }: { config: string; code: string }): Promise<RunResult> {
@@ -252,7 +250,7 @@ const oxlintFastImportResult = await runOxlint({
 
 if (SKIP_ESLINT) {
   console.log(`
-                     | Count      | Time       | ±          |
+                     | Count      | Fastest    | Median     |
 ---------------------|------------|------------|------------|
 ${formatRow('Oxlint builtin', oxlintBuiltinResult, oxlintBaselineResult)}
 ${formatRow('Fast import (Oxlint)', oxlintFastImportResult, oxlintBaselineResult)}`);
@@ -288,7 +286,7 @@ const eslintImportXResult = await runESLint({
 });
 
 console.log(`
-                     | Count      | Time       | ±          |
+                     | Count      | Fastest    | Median     |
 ---------------------|------------|------------|------------|
 ${formatRow('Oxlint builtin', oxlintBuiltinResult, oxlintBaselineResult)}
 ${formatRow('Fast import (Oxlint)', oxlintFastImportResult, oxlintBaselineResult)}
